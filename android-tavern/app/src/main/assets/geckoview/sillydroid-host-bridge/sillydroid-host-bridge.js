@@ -1,4 +1,15 @@
 (function() {
+  // 默认简体中文：酒馆 i18n 在模块加载时读 localStorage 的 language，未设置时回退到
+  // navigator.language（GeckoView 里常是英文）。这里在 document_start 阶段只在用户
+  // 从未选过语言时写入 zh-cn，用户在酒馆里改过语言后 localStorage 已有值，不会被覆盖。
+  try {
+    if (!localStorage.getItem('language')) {
+      localStorage.setItem('language', 'zh-cn');
+    }
+  } catch (_) {
+    // localStorage 不可用时保持酒馆原有回退逻辑，不要阻断桥的其余注入。
+  }
+
   const nativeApp = 'sillydroid_host';
   const requestMessageType = 'sillydroid-gecko-host-bridge-request';
   const responseMessageType = 'sillydroid-gecko-host-bridge-response';

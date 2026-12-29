@@ -1,7 +1,10 @@
 package com.jm.sillydroid.feature.settings.ui.extensions
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ExtensionProgressControllerTest {
@@ -57,5 +60,52 @@ class ExtensionProgressControllerTest {
     fun `scaleProgress resolving deltas band stays inside 82-94`() {
         val mid = scaleProgress(50, 100, 82, 94)
         assertEquals(88, mid)
+    }
+
+    @Test
+    fun `generation gate drops queued publish after clear`() {
+        // 复现卡死时序：IO 线程投递进度 -> 主线程 clear 关进度窗并弹结果 -> 排队的投递才执行。
+        val gate = ExtensionProgressGenerationGate()
+        gate.begin()
+        val queuedGeneration = gate.capture()
+        gate.end()
+
+        assertTrue(queuedGeneration != null)
+        assertFalse(gate.isCurrent(queuedGeneration!!))
+    }
+
+    @Test
+    fun `generation gate capture returns null without active session`() {
+        val gate = ExtensionProgressGenerationGate()
+
+        assertNull(gate.capture())
+
+        gate.begin()
+        gate.end()
+        assertNull(gate.capture())
+    }
+
+    @Test
+    fun `generation gate keeps token within same session`() {
+        val gate = ExtensionProgressGenerationGate()
+
+        val first = gate.begin()
+        val second = gate.begin()
+
+        assertEquals(first, second)
+        assertEquals(first, gate.capture())
+        assertTrue(gate.isCurrent(first))
+    }
+
+    @Test
+    fun `generation gate new session invalidates previous token`() {
+        val gate = ExtensionProgressGenerationGate()
+        val previous = gate.begin()
+        gate.end()
+        val current = gate.begin()
+
+        assertNotEquals(previous, current)
+        assertFalse(gate.isCurrent(previous))
+        assertTrue(gate.isCurrent(current))
     }
 }

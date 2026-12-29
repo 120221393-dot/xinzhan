@@ -7,9 +7,10 @@ import androidx.webkit.WebViewFeature
 
 /**
  * 在 local Tavern 页面 document-start 阶段注入宿主脚本：
- * 1) 修正首屏 loader 的全屏展示；
- * 2) 用扩展保存的主题运行态同步开屏 mini CSS；
- * 3) 安装宿主 Notification shim。
+ * 1) 用户从未选过语言时默认简体中文；
+ * 2) 修正首屏 loader 的全屏展示；
+ * 3) 用扩展保存的主题运行态同步开屏 mini CSS；
+ * 4) 安装宿主 Notification shim。
  *
  * 这里只做 document-start 脚本注入，不保存、不还原 WebView 或页面状态。
  */
@@ -49,6 +50,7 @@ class WebDocumentStartScriptController(
     private fun buildDocumentStartScript(): String {
         return """
             (function() {
+                ${buildDefaultLanguageScript()}
                 ${buildStartupLoaderScript()}
                 ${buildStartupThemeScript()}
 
@@ -59,6 +61,21 @@ class WebDocumentStartScriptController(
                 globalThis.__staiAndroidHostDocumentStartInstalled = true;
                 ${buildNotificationShimScript()}
             })();
+        """.trimIndent()
+    }
+
+    private fun buildDefaultLanguageScript(): String {
+        // 酒馆 i18n 在模块加载时读 localStorage 的 language，未设置时回退 navigator.language。
+        // 只在用户从未选过语言时写入 zh-cn；用户在酒馆里改过语言后已有值，不覆盖其选择。
+        // 与 GeckoView 桥（sillydroid-host-bridge.js）保持同一逻辑，两个内核行为一致。
+        return """
+            try {
+                if (!localStorage.getItem('language')) {
+                    localStorage.setItem('language', 'zh-cn');
+                }
+            } catch (_) {
+                // localStorage 不可用时保持酒馆原有回退逻辑。
+            }
         """.trimIndent()
     }
 

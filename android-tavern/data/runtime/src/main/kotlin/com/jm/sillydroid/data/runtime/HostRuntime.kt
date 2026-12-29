@@ -471,6 +471,14 @@ class AssetExtractor(private val context: Context) {
         )
         onProgress("正在写入 bootstrap 脚本、配置与内置扩展目录。", 50)
         copyNode(AssetCopySpec(BootConfig.bootstrapAssetRoot, paths.bootstrapRoot), skippedAssetRoots)
+        // 默认主题走上游 scaffold 播种：新用户首次启动即选中该主题，已有用户的设置与主题不覆盖。
+        // 主题只是外观默认值，播种失败不能阻断启动；失败时下次启动会重新尝试。
+        runCatching {
+            DefaultThemeScaffold.install(
+                serverDir = paths.serverDir,
+                themeDirectory = File(paths.bootstrapRoot, DefaultThemeScaffold.assetDirectoryName)
+            )
+        }
         onProgress("正在把 APK 内置的 host 扩展安装到用户 extensions 目录。", 80)
         // 即使本地 Tavern 服务已经在运行，APK 升级后的 host 扩展也必须覆盖到数据目录，否则 Web 会继续服务旧 JS/CSS。
         installBundledHostExtensions(paths, replaceExisting = true)

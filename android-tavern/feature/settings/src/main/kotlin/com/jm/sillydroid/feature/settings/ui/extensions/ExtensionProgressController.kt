@@ -31,9 +31,19 @@ internal class ExtensionProgressController(
 
     private var current: State? = null
 
+    // 进度投递的失效令牌：publish 从 IO 线程用 runOnUiThread 异步投递渲染，
+    // 安装结束时主线程可能先 clear() 关掉进度窗并弹出结果窗，排队中的投递随后才执行，
+    // 把不可取消的进度窗重新 show 出来盖住结果窗，界面就卡死了。
+    // 用 generation 标记每轮进度会话，clear 后过期的投递直接丢弃。
+    private val generationGate = ExtensionProgressGenerationGate()
+
     fun publishRuntimeProgress(actionLabel: String, runtimeProgress: ExtensionRuntimeProgress) {
+        val generation = generationGate.capture() ?: return
         val nextState = mapProgressState(actionLabel, runtimeProgress)
         activity.runOnUiThread {
+            if (!generationGate.isCurrent(generation)) {
+                return@runOnUiThread
+            }
             current = nextState
             render()
         }
@@ -61,6 +71,7 @@ internal class ExtensionProgressController(
         itemPercent: Int?,
         indeterminate: Boolean
     ) {
+        val generation = generationGate.capture() ?: return
         val overallPercent = itemPercent?.let { percent ->
             val safePercent = percent.coerceIn(0, 100)
             ((((descriptor.currentIndex - 1).toDouble() + (safePercent / 100.0)) / descriptor.totalCount.toDouble()) * 100.0)
@@ -80,12 +91,16 @@ internal class ExtensionProgressController(
             indeterminate = indeterminate || overallPercent == null
         )
         activity.runOnUiThread {
+            if (!generationGate.isCurrent(generation)) {
+                return@runOnUiThread
+            }
             current = nextState
             render()
         }
     }
 
     fun setProgressState(actionLabel: String, stageLabel: String, percent: Int?, indeterminate: Boolean) {
+        generationGate.begin()
         current = State(
             actionLabel = actionLabel,
             stageLabel = stageLabel,
@@ -96,6 +111,9 @@ internal class ExtensionProgressController(
     }
 
     fun clear() {
+        // 先让本轮所有排队中的进度投递失效，再关进度窗；
+        // 否则迟到的投递会把进度窗重新弹出来盖住随后展示的结果弹窗。
+        generationGate.end()
         current = null
         render()
     }
@@ -163,6 +181,40 @@ internal class ExtensionProgressController(
             indeterminate = snapshot.indeterminate
         )
     }
+}
+
+/**
+ * 进度会话的 generation 令牌，抽出来便于脱离 Android Activity 做单元测试。
+ *
+ * 规则：
+ * - [begin] 开启一轮会话；同一轮内重复 begin 不换令牌（预览流程中途会再次 setProgressState，
+ *   不能把本轮已排队的合法投递误杀）；
+ * - [capture] 在投递时领取当前令牌，无活跃会话时返回 null（迟到的进度回调直接丢弃）；
+ * - [end] 结束会话，之后所有旧令牌都失效，排队中的投递执行时会被丢弃。
+ *
+ * begin/end 只在主线程调用，capture/isCurrent 可能在 IO 线程调用，故活跃令牌用 @Volatile 发布。
+ */
+internal class ExtensionProgressGenerationGate {
+
+    @Volatile
+    private var activeGeneration: Long? = null
+
+    private var nextGeneration = 0L
+
+    fun begin(): Long {
+        activeGeneration?.let { return it }
+        val generation = ++nextGeneration
+        activeGeneration = generation
+        return generation
+    }
+
+    fun end() {
+        activeGeneration = null
+    }
+
+    fun capture(): Long? = activeGeneration
+
+    fun isCurrent(generation: Long): Boolean = activeGeneration == generation
 }
 
 internal fun scaleProgress(loaded: Int?, total: Int?, minPercent: Int, maxPercent: Int): Int? {
