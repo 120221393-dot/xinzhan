@@ -34,6 +34,12 @@ class AppUpdateRepositoryImpl(
             stateStore.checkErrorMessage = value
         }
 
+    override var lastSeenVersionName: String?
+        get() = stateStore.lastSeenVersionName
+        set(value) {
+            stateStore.lastSeenVersionName = value
+        }
+
     override fun cachedAvailableRelease(): AvailableAppRelease? {
         return stateStore.availableRelease
     }

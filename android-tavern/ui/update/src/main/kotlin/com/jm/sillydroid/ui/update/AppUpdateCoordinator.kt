@@ -334,26 +334,25 @@ class AppUpdateCoordinator(
     }
 
     private fun clearInstalledVersionState() {
+        // 用 lastSeenVersionName 区分「刚装完更新」与「同版本重新安装待安装」：
+        // 前者清掉同版本更新提示/下载状态残留，后者保留。判定见
+        // InstalledVersionStatePolicy。清理后 downloadState 为空，
+        // checkForUpdatesOnStart 的静默检查即可正常复查。
         val currentVersionName = resolveCurrentVersionName()
-        val downloadState = appUpdateRepository.cachedDownloadState()
-        val isDownloadingOrReadySameVersion = downloadState != null &&
-            compareVersionNames(downloadState.versionName, currentVersionName) == 0 &&
-            (downloadState.verifiedReadyToInstall ||
-                downloadState.status == AppDownloadStatus.DOWNLOADING ||
-                downloadState.status == AppDownloadStatus.PENDING ||
-                downloadState.status == AppDownloadStatus.RUNNING ||
-                downloadState.status == AppDownloadStatus.RESUMABLE)
-        if (isDownloadingOrReadySameVersion) {
-            return
-        }
-
-        val availableRelease = appUpdateRepository.cachedAvailableRelease()
-        if (availableRelease != null && compareVersionNames(availableRelease.versionName, currentVersionName) <= 0) {
+        val decision = decideInstalledVersionCleanup(
+            currentVersionName = currentVersionName,
+            lastSeenVersionName = appUpdateRepository.lastSeenVersionName,
+            availableReleaseVersionName = appUpdateRepository.cachedAvailableRelease()?.versionName,
+            downloadStateVersionName = appUpdateRepository.cachedDownloadState()?.versionName
+        )
+        if (decision.clearAvailableRelease) {
             appUpdateRepository.clearAvailableRelease()
         }
-
-        if (downloadState != null && compareVersionNames(downloadState.versionName, currentVersionName) <= 0) {
+        if (decision.clearDownloadState) {
             clearDownloadState(removeDownload = false)
+        }
+        if (decision.updateLastSeenVersionName) {
+            appUpdateRepository.lastSeenVersionName = currentVersionName
         }
     }
 
@@ -565,30 +564,6 @@ class AppUpdateCoordinator(
 
     private fun resolveCurrentVersionName(): String {
         return resolveCurrentPackageInfo().versionName.orEmpty().trim()
-    }
-
-    private fun compareVersionNames(left: String, right: String): Int {
-        val leftTokens = left.split(Regex("[^0-9A-Za-z]+"))
-            .filter { token -> token.isNotBlank() }
-        val rightTokens = right.split(Regex("[^0-9A-Za-z]+"))
-            .filter { token -> token.isNotBlank() }
-        val maxSize = maxOf(leftTokens.size, rightTokens.size)
-        for (index in 0 until maxSize) {
-            val leftToken = leftTokens.getOrElse(index) { "0" }
-            val rightToken = rightTokens.getOrElse(index) { "0" }
-            val leftNumber = leftToken.toIntOrNull()
-            val rightNumber = rightToken.toIntOrNull()
-            val comparison = when {
-                leftNumber != null && rightNumber != null -> leftNumber.compareTo(rightNumber)
-                leftNumber != null -> 1
-                rightNumber != null -> -1
-                else -> leftToken.compareTo(rightToken, ignoreCase = true)
-            }
-            if (comparison != 0) {
-                return comparison
-            }
-        }
-        return 0
     }
 
     private fun showMessage(stringResId: Int) {
