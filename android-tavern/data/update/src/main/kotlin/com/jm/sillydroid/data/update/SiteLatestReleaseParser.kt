@@ -45,7 +45,7 @@ internal object SiteLatestReleaseParser {
         val apkSha256 = apk.optString("sha256").trim().lowercase(Locale.US)
         if (
             releaseTag.isBlank() ||
-            resolvedReleaseTitle.isBlank() ||
+            releaseTitle.isBlank() ||
             versionName.isBlank() ||
             hostVersion.isBlank() ||
             apkAssetName.isBlank() ||
@@ -58,7 +58,7 @@ internal object SiteLatestReleaseParser {
 
         return AvailableAppRelease(
             releaseTag = releaseTag,
-            releaseTitle = resolvedReleaseTitle,
+            releaseTitle = releaseTitle,
             versionName = versionName,
             hostVersion = hostVersion,
             releaseNotesMarkdown = releaseNotesMarkdown,
