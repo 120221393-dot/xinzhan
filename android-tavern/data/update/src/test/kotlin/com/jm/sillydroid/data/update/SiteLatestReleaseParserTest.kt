@@ -57,6 +57,72 @@ class SiteLatestReleaseParserTest {
         assertNull(release)
     }
 
+    @Test
+    fun parsesUpdateMetadataFromRedirectPath() {
+        // releases/latest 重定向路径：下载地址按命名规律推导，标题用 tag 兜底。
+        val tag = "xinzhan-v1.0.1.12-plignins-1"
+        val release = SiteLatestReleaseParser.parseUpdateMetadata(
+            metadata = JSONObject(
+                """
+                {
+                  "github_repository": "120221393-dot/xinzhan",
+                  "release_tag": "$tag",
+                  "host_version": "1.0.1.12",
+                  "upstream_version": "plignins-1",
+                  "build_type": "debug",
+                  "version_name": "1.0.1.12+tavern.plignins-1",
+                  "apk_asset_name": "xinzhan-android-v1.0.1.12-plignins-1.apk",
+                  "apk_sha256": "867939dd21d2b2d5347adcfdd750f1c0efcee9f9009d6a474d6457950fb6750d"
+                }
+                """.trimIndent()
+            ),
+            config = requestConfig(
+                buildType = "debug",
+                currentVersionName = "1.0.1.11+tavern.plignins-1"
+            ),
+            fallbackReleaseTag = tag,
+            releaseTitle = "",
+            releaseNotesMarkdown = null,
+            apkDownloadUrlForAsset = { assetName ->
+                "https://github.com/120221393-dot/xinzhan/releases/download/$tag/$assetName"
+            }
+        )
+
+        assertNotNull(release)
+        requireNotNull(release)
+        assertEquals(tag, release.releaseTag)
+        assertEquals(tag, release.releaseTitle)
+        assertEquals(
+            "https://github.com/120221393-dot/xinzhan/releases/download/$tag/xinzhan-android-v1.0.1.12-plignins-1.apk",
+            release.apkDownloadUrl
+        )
+    }
+
+    @Test
+    fun rejectsUpdateMetadataWithMismatchedBuildType() {
+        val release = SiteLatestReleaseParser.parseUpdateMetadata(
+            metadata = JSONObject(
+                """
+                {
+                  "release_tag": "xinzhan-v1.0.1.12-plignins-1",
+                  "host_version": "1.0.1.12",
+                  "build_type": "release",
+                  "version_name": "1.0.1.12+tavern.plignins-1",
+                  "apk_asset_name": "xinzhan-android-v1.0.1.12-plignins-1.apk",
+                  "apk_sha256": "867939dd21d2b2d5347adcfdd750f1c0efcee9f9009d6a474d6457950fb6750d"
+                }
+                """.trimIndent()
+            ),
+            config = requestConfig(buildType = "debug"),
+            fallbackReleaseTag = "xinzhan-v1.0.1.12-plignins-1",
+            releaseTitle = "",
+            releaseNotesMarkdown = null,
+            apkDownloadUrlForAsset = { assetName -> "https://example.invalid/$assetName" }
+        )
+
+        assertNull(release)
+    }
+
     private fun requestConfig(
         buildType: String = "release",
         currentVersionName: String = "1.0.1.0+tavern.1.18.0"

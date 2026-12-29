@@ -255,11 +255,12 @@ android {
         buildConfigField("String", "SILLYDROID_HOST_VERSION", quoteBuildConfigString(androidHostVersion))
         buildConfigField("String", "SILLYDROID_UPSTREAM_VERSION", quoteBuildConfigString(androidUpstreamVersion))
         buildConfigField("String", "SILLYDROID_GITHUB_REPOSITORY", quoteBuildConfigString("120221393-dot/xinzhan"))
-        // 直接从本仓库 GitHub Releases API 拉取更新元数据，与实际发布包同步
+        // 更新检查走 github.com 的 releases/latest 重定向定位最新 Release，
+        // 不走 api.github.com：未认证 API 限额 60 次/小时/IP，共享代理出口易被耗尽报 403。
         buildConfigField(
             "String",
             "SILLYDROID_LATEST_RELEASE_METADATA_URL",
-            quoteBuildConfigString("https://api.github.com/repos/120221393-dot/xinzhan/releases?per_page=15")
+            quoteBuildConfigString("https://github.com/120221393-dot/xinzhan/releases/latest")
         )
         buildConfigField(
             "String",

@@ -47,6 +47,12 @@ class AppUpdateRepositoryImpl(
     }
 
     override suspend fun fetchLatestAvailableRelease(config: AppUpdateRequestConfig): AvailableAppRelease? {
+        // github.com/<owner>/<repo>/releases/latest 形态走重定向定位最新 Release，
+        // 不依赖 api.github.com 的未认证限额；其它形态（站点 latest.json、
+        // GitHub API 数组/对象）保持原有兼容分支。
+        GitHubLatestReleaseRedirect.parseReleasesLatestUrl(config.latestReleaseMetadataUrl)?.let { target ->
+            return fetchLatestAvailableReleaseViaRedirect(target, config)
+        }
         val raw = fetchText(config.latestReleaseMetadataUrl).trim()
         if (raw.startsWith("[")) {
             return SiteLatestReleaseParser.parseGitHubReleasesArray(
@@ -384,18 +390,62 @@ class AppUpdateRepositoryImpl(
         return digest.digest().joinToString(separator = "") { byte -> "%02x".format(Locale.US, byte) }
     }
 
+    /**
+     * 不跟随重定向请求 releases/latest，从 Location 读出最新 tag，再按发布
+     * 命名规律推导 `*.update.json` 与 APK 的下载地址。元数据校验复用
+     * [SiteLatestReleaseParser.parseUpdateMetadata]，与 API 路径保持一致。
+     */
+    private fun fetchLatestAvailableReleaseViaRedirect(
+        target: GitHubLatestReleaseRedirect.Target,
+        config: AppUpdateRequestConfig
+    ): AvailableAppRelease? {
+        val location = fetchRedirectLocation(config.latestReleaseMetadataUrl)
+        val releaseTag = GitHubLatestReleaseRedirect.parseTagFromLocation(location, target)
+            ?: throw IOException("无法从 GitHub 重定向解析最新版本")
+        val artifactName = GitHubLatestReleaseRedirect.deriveArtifactName(releaseTag)
+            ?: throw IOException("最新版本 tag 命名不符合发布规律：$releaseTag")
+        val metadata = fetchJsonObject(
+            GitHubLatestReleaseRedirect.updateMetadataUrl(target, releaseTag, artifactName)
+        )
+        return SiteLatestReleaseParser.parseUpdateMetadata(
+            metadata = metadata,
+            config = config,
+            fallbackReleaseTag = releaseTag,
+            // 重定向路径拿不到 Release 标题/说明，用 tag 兜底展示。
+            releaseTitle = "",
+            releaseNotesMarkdown = null,
+            apkDownloadUrlForAsset = { assetName ->
+                GitHubLatestReleaseRedirect.assetDownloadUrl(target, releaseTag, assetName)
+            }
+        )
+    }
+
+    private fun fetchRedirectLocation(url: String): String? {
+        val connection = openGetConnection(url).apply {
+            // 关键：不自动跟随重定向，才能读到 Location 里的 tag。
+            instanceFollowRedirects = false
+        }
+        try {
+            val responseCode = connection.responseCode
+            if (responseCode in 300..399) {
+                return connection.getHeaderField("Location")
+            }
+            val responseText = connection.errorStream
+                ?.bufferedReader()
+                ?.use { reader -> reader.readText() }
+                .orEmpty()
+            throw httpError(responseCode, responseText)
+        } finally {
+            connection.disconnect()
+        }
+    }
+
     private fun fetchJsonObject(url: String): JSONObject {
         return JSONObject(fetchText(url))
     }
 
     private fun fetchText(url: String): String {
-        val connection = (URL(url).openConnection() as HttpURLConnection).apply {
-            requestMethod = "GET"
-            connectTimeout = 10_000
-            readTimeout = 10_000
-            setRequestProperty("Accept", "application/json")
-            setRequestProperty("User-Agent", userAgent)
-        }
+        val connection = openGetConnection(url)
 
         try {
             val responseCode = connection.responseCode
@@ -405,12 +455,36 @@ class AppUpdateRepositoryImpl(
                 .orEmpty()
 
             if (responseCode !in 200..299) {
-                throw IOException("HTTP $responseCode: $responseText")
+                throw httpError(responseCode, responseText)
             }
 
             return responseText
         } finally {
             connection.disconnect()
+        }
+    }
+
+    private fun openGetConnection(url: String): HttpURLConnection {
+        return (URL(url).openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = 10_000
+            readTimeout = 10_000
+            setRequestProperty("Accept", "application/json")
+            setRequestProperty("User-Agent", userAgent)
+        }
+    }
+
+    /**
+     * HTTP 失败只保留状态码（限流时附带 rate limit 标记供 UI 映射中文提示），
+     * 不再把服务端原始 JSON/英文长文塞进异常消息直接显示给用户。
+     */
+    private fun httpError(responseCode: Int, responseText: String): IOException {
+        val rateLimited = responseCode == 429 ||
+            responseText.contains("rate limit", ignoreCase = true)
+        return if (rateLimited) {
+            IOException("HTTP $responseCode: API rate limit exceeded")
+        } else {
+            IOException("HTTP $responseCode")
         }
     }
 

@@ -45,7 +45,7 @@ internal object SiteLatestReleaseParser {
         val apkSha256 = apk.optString("sha256").trim().lowercase(Locale.US)
         if (
             releaseTag.isBlank() ||
-            releaseTitle.isBlank() ||
+            resolvedReleaseTitle.isBlank() ||
             versionName.isBlank() ||
             hostVersion.isBlank() ||
             apkAssetName.isBlank() ||
@@ -58,7 +58,7 @@ internal object SiteLatestReleaseParser {
 
         return AvailableAppRelease(
             releaseTag = releaseTag,
-            releaseTitle = releaseTitle,
+            releaseTitle = resolvedReleaseTitle,
             versionName = versionName,
             hostVersion = hostVersion,
             releaseNotesMarkdown = releaseNotesMarkdown,
@@ -119,24 +119,49 @@ internal object SiteLatestReleaseParser {
             runCatching { loader(resolvedMetadataUrl) }.getOrNull()
         } ?: return null
 
+        return parseUpdateMetadata(
+            metadata = metadata,
+            config = config,
+            fallbackReleaseTag = release.optString("tag_name").trim(),
+            releaseTitle = release.optString("name").trim(),
+            releaseNotesMarkdown = sanitizeGitHubReleaseBody(release.optTrimmedStringOrNull("body")),
+            apkDownloadUrlForAsset = { assetName -> assetDownloadUrls[assetName] }
+        )
+    }
+
+    /**
+     * 解析 Release 资产里的 `*.update.json` 元数据并做统一校验。
+     * GitHub API 路径（资产下载地址来自 API 返回）与 releases/latest 重定向路径
+     * （下载地址按命名规律推导）共用这一份校验，避免两处规则漂移。
+     */
+    fun parseUpdateMetadata(
+        metadata: JSONObject,
+        config: AppUpdateRequestConfig,
+        fallbackReleaseTag: String,
+        releaseTitle: String,
+        releaseNotesMarkdown: String?,
+        apkDownloadUrlForAsset: (String) -> String?
+    ): AvailableAppRelease? {
         val metaBuildType = metadata.optString("build_type").trim()
         if (metaBuildType.isNotBlank() && !metaBuildType.equals(config.buildType, ignoreCase = true)) {
             return null
         }
 
         val releaseTag = metadata.optString("release_tag").trim()
-            .ifBlank { release.optString("tag_name").trim() }
-        val releaseTitle = release.optString("name").trim().ifBlank { releaseTag }
+            .ifBlank { fallbackReleaseTag.trim() }
+        val resolvedReleaseTitle = releaseTitle.trim().ifBlank { releaseTag }
         val versionName = metadata.optString("version_name").trim()
         val hostVersion = metadata.optString("host_version").trim()
         val apkAssetName = metadata.optString("apk_asset_name").trim()
-        val apkDownloadUrl = assetDownloadUrls[apkAssetName].orEmpty()
+        val apkDownloadUrl = apkAssetName.takeIf { it.isNotBlank() }
+            ?.let(apkDownloadUrlForAsset)
+            ?.trim()
+            .orEmpty()
         val apkSha256 = metadata.optString("apk_sha256").trim().lowercase(Locale.US)
-        val releaseNotesMarkdown = sanitizeGitHubReleaseBody(release.optTrimmedStringOrNull("body"))
 
         if (
             releaseTag.isBlank() ||
-            releaseTitle.isBlank() ||
+            resolvedReleaseTitle.isBlank() ||
             versionName.isBlank() ||
             hostVersion.isBlank() ||
             apkAssetName.isBlank() ||
@@ -149,7 +174,7 @@ internal object SiteLatestReleaseParser {
 
         return AvailableAppRelease(
             releaseTag = releaseTag,
-            releaseTitle = releaseTitle,
+            releaseTitle = resolvedReleaseTitle,
             versionName = versionName,
             hostVersion = hostVersion,
             releaseNotesMarkdown = releaseNotesMarkdown,
