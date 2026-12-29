@@ -1452,3 +1452,91 @@ html[data-sillydroid-theme] #rightSendForm #send_but:is(:hover, :focus-visible, 
         flex: 0 0 auto !important;
     }
 }
+
+/* ── 对话补全预设页：移动端分类折叠（基础 / 采样 / 提示词 / 高级）──
+   作用域限定在预设面板容器 #left-nav-panel 内，视觉与世界书 meta fold 一致；
+   只在窄屏显示折叠标题栏，宽屏强制展开全部内容并隐藏标题栏。 */
+@media screen and (max-width: 800px) {
+
+    #left-nav-panel .sillydroid-host-preset-groups {
+        display: flex !important;
+        flex-direction: column !important;
+        gap: 6px !important;
+        width: 100% !important;
+        box-sizing: border-box !important;
+    }
+
+    #left-nav-panel .sillydroid-host-preset-fold {
+        width: 100% !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        box-sizing: border-box !important;
+    }
+
+    #left-nav-panel .sillydroid-host-preset-toggle {
+        display: flex !important;
+        align-items: center !important;
+        justify-content: space-between !important;
+        gap: 6px !important;
+        width: 100% !important;
+        height: 30px !important;
+        min-height: 30px !important;
+        padding: 0 10px !important;
+        margin: 0 !important;
+        border: 1px solid color-mix(in srgb, var(--SmartThemeBorderColor) 72%, transparent) !important;
+        border-radius: 6px !important;
+        background: color-mix(in srgb, var(--SmartThemeBlurTintColor, #222) 65%, transparent) !important;
+        color: var(--SmartThemeBodyColor) !important;
+        font-size: 13px !important;
+        line-height: 1 !important;
+        white-space: nowrap !important;
+        writing-mode: horizontal-tb !important;
+        box-sizing: border-box !important;
+        cursor: pointer !important;
+        opacity: 0.88 !important;
+    }
+
+    #left-nav-panel .sillydroid-host-preset-fold.is-open .sillydroid-host-preset-toggle {
+        opacity: 1 !important;
+        border-color: var(--SmartThemeQuoteColor, #8ab4f8) !important;
+        background: color-mix(in srgb, var(--SmartThemeQuoteColor, #8ab4f8) 15%, var(--SmartThemeBlurTintColor, #222)) !important;
+    }
+
+    #left-nav-panel .sillydroid-host-preset-title {
+        font-weight: 600 !important;
+        overflow: hidden !important;
+        text-overflow: ellipsis !important;
+        white-space: nowrap !important;
+    }
+
+    #left-nav-panel .sillydroid-host-preset-chevron {
+        font-size: 10px !important;
+        opacity: 0.78 !important;
+        flex: 0 0 auto !important;
+    }
+
+    #left-nav-panel .sillydroid-host-preset-body {
+        width: 100% !important;
+        margin-top: 4px !important;
+        padding: 6px !important;
+        border: 1px solid color-mix(in srgb, var(--SmartThemeBorderColor) 68%, transparent) !important;
+        border-radius: 6px !important;
+        background: color-mix(in srgb, var(--SmartThemeBlurTintColor, #1e1e22) 50%, transparent) !important;
+        flex-direction: column !important;
+        gap: 6px !important;
+        box-sizing: border-box !important;
+    }
+}
+
+/* 宽屏（或横屏变宽）时不折叠：隐藏标题栏，内容全部展开，避免窄屏重排后变宽时内容被藏住。 */
+@media screen and (min-width: 801px) {
+
+    #left-nav-panel .sillydroid-host-preset-toggle {
+        display: none !important;
+    }
+
+    #left-nav-panel .sillydroid-host-preset-body {
+        display: flex !important;
+        flex-direction: column !important;
+    }
+}

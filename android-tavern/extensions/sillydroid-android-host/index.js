@@ -2750,6 +2750,164 @@ function observeWorldBookEntryEdit() {
     organizeAllWorldBookEntryEdits();
 }
 
+// ── 对话补全预设页：移动端分类折叠（基础 / 采样 / 提示词 / 高级）──
+// 预设面板控件原本平铺在 #range_block_openai 与 #openai_settings 两处，手机上又长又乱；
+// 这里把真实节点按类移进折叠组（appendChild 移动，不重建 DOM，原有事件绑定与
+// data-source 显隐属性都保留；折叠组本身不加 data-source）。
+// 预设选择器（#openai_api-presets）与提示词管理器（#completion_prompt_manager）不移动，始终可见。
+// 仅窄屏（与世界书重排相同的 max-width: 800px 判定）生效；宽屏由 CSS 强制展开并隐藏折叠标题栏。
+
+function presetBlockOf(controlId, blockSelector) {
+    const control = document.getElementById(controlId);
+    if (!(control instanceof HTMLElement)) return null;
+    const block = blockSelector ? control.closest(blockSelector) : control.parentElement;
+    return block instanceof HTMLElement ? block : null;
+}
+
+function createPresetFold({ key, title, nodes, defaultOpen }) {
+    const fold = document.createElement('div');
+    fold.className = `sillydroid-host-preset-fold sillydroid-host-preset-fold--${key}`;
+
+    const toggleBtn = document.createElement('button');
+    toggleBtn.type = 'button';
+    toggleBtn.className = 'sillydroid-host-preset-toggle';
+    toggleBtn.setAttribute('aria-expanded', String(defaultOpen));
+
+    const titleSpan = document.createElement('span');
+    titleSpan.className = 'sillydroid-host-preset-title';
+    titleSpan.textContent = title;
+
+    const chevron = document.createElement('i');
+    chevron.className = `fa-solid ${defaultOpen ? 'fa-chevron-up' : 'fa-chevron-down'} sillydroid-host-preset-chevron`;
+    chevron.setAttribute('aria-hidden', 'true');
+
+    toggleBtn.append(titleSpan, chevron);
+
+    const body = document.createElement('div');
+    body.className = 'sillydroid-host-preset-body';
+    body.style.display = defaultOpen ? 'flex' : 'none';
+    for (const node of nodes) {
+        body.append(node);
+    }
+    fold.classList.toggle('is-open', defaultOpen);
+
+    let open = defaultOpen;
+    toggleBtn.addEventListener('click', event => {
+        event.preventDefault();
+        event.stopPropagation();
+        open = !open;
+        fold.classList.toggle('is-open', open);
+        toggleBtn.setAttribute('aria-expanded', String(open));
+        chevron.className = `fa-solid ${open ? 'fa-chevron-up' : 'fa-chevron-down'} sillydroid-host-preset-chevron`;
+        body.style.display = open ? 'flex' : 'none';
+    });
+
+    fold.append(toggleBtn, body);
+    return fold;
+}
+
+function organizeOpenAiPresetPanel() {
+    if (!window.matchMedia('(max-width: 800px)').matches) return;
+
+    const rangeBlock = document.getElementById('range_block_openai');
+    if (!(rangeBlock instanceof HTMLElement)) return;
+    if (rangeBlock.dataset.sillydroidPresetOrganized === 'true') return;
+    if (rangeBlock.querySelector(':scope > .sillydroid-host-preset-groups')) return;
+
+    const range = '.range-block';
+    const drawer = '.inline-drawer';
+    const collect = specs => specs
+        .map(([controlId, selector]) => presetBlockOf(controlId, selector))
+        .filter((node, index, all) => node && all.indexOf(node) === index);
+
+    // 基础：解锁上下文上限、上下文长度、最大回复长度、备选回复数、流式传输，
+    // 外加来源专属的 Middle-out 与费用提示（data-source 显隐随节点保留）。
+    const basicNodes = collect([
+        ['oai_max_context_unlocked', range],
+        ['openai_max_context', range],
+        ['openai_max_tokens', range],
+        ['n_openai', range],
+        ['openrouter_middleout', range],
+        ['openrouter_max_prompt_cost', null],
+        ['electronhub_max_prompt_cost', null],
+        ['chutes_max_prompt_cost', null],
+        ['stream_toggle', range],
+    ]);
+    const separator = rangeBlock.querySelector(':scope > hr');
+    if (separator instanceof HTMLElement) {
+        basicNodes.push(separator);
+    }
+
+    // 采样：温度、频率/存在惩罚、Top K、Top P、重复惩罚、Min P、Top A、种子。
+    const samplingNodes = collect([
+        ['temp_openai', range],
+        ['freq_pen_openai', range],
+        ['pres_pen_openai', range],
+        ['top_k_openai', range],
+        ['top_p_openai', range],
+        ['repetition_penalty_openai', range],
+        ['min_p_openai', range],
+        ['top_a_openai', range],
+        ['seed_openai', range],
+    ]);
+
+    // 提示词：快速提示词编辑、实用提示词（#range_block_openai 内），
+    // 角色名称行为、续写后缀（#openai_settings 内的 inline-drawer，跨容器移入）。
+    const promptNodes = collect([
+        ['main_prompt_quick_edit_textarea', drawer],
+        ['impersonation_prompt_textarea', drawer],
+        ['names_behavior', drawer],
+        ['continue_postfix', drawer],
+    ]);
+
+    // 高级：续写预填充、压缩系统消息、函数调用、内联媒体（含图片画质）、推理强度、Logit 偏置，
+    // 以及同区的来源专属项（系统提示、联网搜索、交错思考、请求图片、显示推理、详细程度、Claude 预填充）。
+    // 推理强度/详细程度的容器没有 .range-block，用其 data-source 容器定位。
+    const advancedNodes = collect([
+        ['continue_prefill', range],
+        ['squash_system_messages', range],
+        ['use_sysprompt', range],
+        ['openai_enable_web_search', range],
+        ['openai_function_calling', range],
+        ['tool_reasoning_mode', range],
+        ['openai_media_inlining', range],
+        ['openai_request_images', range],
+        ['openai_show_thoughts', range],
+        ['openai_reasoning_effort', '[data-source]'],
+        ['openai_verbosity', '[data-source]'],
+        ['claude_assistant_prefill', range],
+        ['logit_bias_openai', range],
+    ]);
+
+    if (basicNodes.length === 0 && samplingNodes.length === 0) {
+        // 面板结构与预期不符时不硬搬，等下次 init/重试再看。
+        return;
+    }
+
+    const groups = document.createElement('div');
+    groups.className = 'sillydroid-host-preset-groups';
+    groups.append(
+        createPresetFold({ key: 'basic', title: '基础', nodes: basicNodes, defaultOpen: true }),
+        createPresetFold({ key: 'sampling', title: '采样', nodes: samplingNodes, defaultOpen: false }),
+        createPresetFold({ key: 'prompts', title: '提示词', nodes: promptNodes, defaultOpen: false }),
+        createPresetFold({ key: 'advanced', title: '高级', nodes: advancedNodes, defaultOpen: false }),
+    );
+    rangeBlock.prepend(groups);
+    rangeBlock.dataset.sillydroidPresetOrganized = 'true';
+}
+
+let presetPanelOrganizeAttempts = 0;
+function scheduleOrganizeOpenAiPresetPanel() {
+    organizeOpenAiPresetPanel();
+    const rangeBlock = document.getElementById('range_block_openai');
+    const done = rangeBlock instanceof HTMLElement
+        && rangeBlock.dataset.sillydroidPresetOrganized === 'true';
+    if (!done && presetPanelOrganizeAttempts < 10) {
+        presetPanelOrganizeAttempts += 1;
+        window.setTimeout(scheduleOrganizeOpenAiPresetPanel, 500);
+    }
+}
+
 function observeAndroidMultipleSelect2() {
     if (!shouldUnifyAndroidMultipleSelect() || !isAndroidTouchEnvironment() || document.documentElement.dataset[worldInfoSelect2ObserverId]) {
         return;
@@ -3091,6 +3249,7 @@ async function init() {
     applyThemeState();
     observeAndroidMultipleSelect2();
     observeWorldBookEntryEdit();
+    scheduleOrganizeOpenAiPresetPanel();
     await ensureSettingsPanel();
 }
 

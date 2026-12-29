@@ -36,6 +36,13 @@ class DefaultThemeScaffoldTest {
         assertEquals("Dark Lite", settings.getString("upstream_marker"))
         assertEquals(50, powerUser.getInt("chat_width"))
 
+        // 默认 API 模式：聊天补全 + 自定义（兼容 OpenAI）来源，覆盖上游默认；
+        // oai_settings 的其它字段必须保留。
+        assertEquals("openai", settings.getString("main_api"))
+        val oaiSettings = settings.getJSONObject("oai_settings")
+        assertEquals("custom", oaiSettings.getString("chat_completion_source"))
+        assertEquals("keep-me", oaiSettings.getString("upstream_oai_marker"))
+
         val index = JSONArray(File(scaffoldDir, "index.json").readText())
         val entries = (0 until index.length()).map { index.getJSONObject(it) }
         assertTrue(entries.any { it.getString("filename") == "settings.json" && it.getString("type") == "settings" })
@@ -65,6 +72,24 @@ class DefaultThemeScaffoldTest {
     }
 
     @Test
+    fun `install creates oai settings when upstream settings lack it`() {
+        val serverDir = temporaryFolder.newFolder("server-no-oai")
+        val contentDir = File(serverDir, "default/content").apply { mkdirs() }
+        File(contentDir, "settings.json").writeText(
+            """{"power_user":{"theme":"Dark Lite"}}"""
+        )
+
+        assertTrue(DefaultThemeScaffold.install(serverDir, createThemeDir()))
+
+        val settings = JSONObject(File(serverDir, "default/scaffold/settings.json").readText())
+        assertEquals("openai", settings.getString("main_api"))
+        assertEquals(
+            "custom",
+            settings.getJSONObject("oai_settings").getString("chat_completion_source")
+        )
+    }
+
+    @Test
     fun `install returns false before server source extracted`() {
         val serverDir = temporaryFolder.newFolder("server-empty")
 
@@ -87,6 +112,11 @@ class DefaultThemeScaffoldTest {
             """
             {
                 "upstream_marker": "Dark Lite",
+                "main_api": "koboldhorde",
+                "oai_settings": {
+                    "chat_completion_source": "openai",
+                    "upstream_oai_marker": "keep-me"
+                },
                 "power_user": {
                     "theme": "Dark Lite",
                     "main_text_color": "rgba(220, 220, 210, 1)",

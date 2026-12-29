@@ -70,6 +70,16 @@ internal object DefaultThemeScaffold {
             }
         }
         powerUser.put("theme", themeName)
+
+        // 默认 API 模式：聊天补全 + 自定义（兼容 OpenAI）来源。
+        // 上游默认是 main_api="koboldhorde"、chat_completion_source="openai"，新用户容易搞错模式；
+        // 这里只改 scaffold 播种的默认 settings，已有用户的 settings 不会被覆盖（见类注释）。
+        settingsJson.put("main_api", "openai")
+        val oaiSettings = settingsJson.optJSONObject("oai_settings") ?: JSONObject().also {
+            settingsJson.put("oai_settings", it)
+        }
+        oaiSettings.put("chat_completion_source", "custom")
+
         File(scaffoldDir, settingsFileName).writeText(settingsJson.toString(4))
 
         writeScaffoldIndex(
